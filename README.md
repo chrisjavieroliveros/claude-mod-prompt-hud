@@ -2,16 +2,25 @@
 
 Above the prompt:
 
-    GIT  main · 14 staged · 0 changes  ▸
+    GIT  Star Online  main · 1 change  ▸
+         Unity        skill-overhaul · 2 staged · 3 changes  ▸
     ────────────────────────────────────
     [O]  CTX  ■■■■■■■■■■■□□□□□□□□□  213k
 
-**GIT** (in a git repo, from the start of the session): the branch and how many changes are
-staged and in the working tree, in 10 px type drawn as SVG in the same grid as CTX (label
-column, then content), with a faint hairline between the two rows. Press the chevron to open the
-same lists as the editor's Source Control view (STAGED / CHANGES, a coloured M A D R U letter, the
-file name, its folder dim and cut from the start; empty lists left out); press again to close it. `git status` is read every 3 s and right after each tool
-call; the band only redraws when the result changed. Each list shows up to 40 files, then `+N more`.
+**GIT** (from the start of the session): one row for each repo that has changes. The repos are
+the session's folder (when it is a repo) and every folder one level below it that holds its own
+`.git`, so a folder of repos shows each sub-repo. A clean repo has no row, and when every repo
+is clean there is no GIT row and no hairline. Each row shows the branch and how many changes are
+staged and in the working tree, leaving out a count of zero, in 10 px type drawn as SVG in the
+same grid as CTX (label column, then content), with a faint hairline below the GIT rows. Where
+the session holds more than one repo, each row starts with the repo's folder name, padded so the
+branches line up; "GIT" labels the first row only. Press a row's chevron to open that repo's
+lists, the same as the editor's Source Control view (STAGED / CHANGES, a coloured M A D R U
+letter, the file name, its folder dim and cut from the start; empty lists left out); press again
+to close it. Each repo opens on its own. `git status` is read in every repo every 3 s and right
+after each tool call; the sub-repos are looked for again every 30 s and after each tool call
+(hidden folders, `node_modules`, `Library`, `Temp`, `Logs`, `obj` and `bin` are skipped). The band
+only redraws when a result changed. Each list shows up to 40 files, then `+N more`.
 
 **Model avatar**: on the left of the CTX row only (GIT and the hairline stay at the left edge), a 20×20 px tile with the session's model as a 7×7
 block monogram (Haiku `H` blue grey #8FA3B8, Sonnet `S` green #4CC38A, Opus `O` gold #E3B341, Fable

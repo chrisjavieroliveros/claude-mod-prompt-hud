@@ -19,8 +19,21 @@ export type GitStatus = {
   changes: GitChange[]
 }
 
+export type GitRepo = GitStatus & {
+  /** Its folder relative to the session's: '' for the session's own repo, else the sub-repo's folder name. */
+  path: string
+  /** What the row calls it: the folder's name. */
+  name: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'prompt-hud': { fill: Fill | null; git: GitStatus | null; gitOpen: boolean }
+    'prompt-hud': {
+      fill: Fill | null
+      /** The session's repo and the repos one folder below it, clean ones included; null with none. */
+      repos: GitRepo[] | null
+      /** The `path` of each repo whose lists are open. */
+      reposOpen: string[]
+    }
   }
 }

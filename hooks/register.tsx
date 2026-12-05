@@ -5,7 +5,7 @@ import { currentFill, registerContext } from './context'
 import { gitDivider, gitRows, registerGit } from './gitRow'
 import { FIGURE, LABEL, LABEL_CELLS, LABEL_W, SEG_EMPTY, SEG_EMPTY_EDGE } from './style'
 
-// Slim rows above the prompt: GIT (in a repo), a hairline, then CTX once a reply has landed:
+// Slim rows above the prompt: GIT (a row per repo with changes), a hairline, then CTX once a reply has landed:
 //   GIT  main · 14 staged · 2 changes  ▸
 //   ───────────────────────────────────
 //   CTX  ■■■■■■■■■■■□□□□□□□□□  213k

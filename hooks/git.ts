@@ -1,16 +1,22 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
-import type { GitChange, GitStatus } from '../types'
+import type { GitChange, GitRepo, GitStatus } from '../types'
 
-// Follows `git status` of the session's folder for the GIT row: polled every 3 s, and again
-// right after each tool call, so the list matches the editor's Source Control view. Only a
-// change in the result is stored, so an idle repo never redraws the band.
+// Follows `git status` of the session's folder and of every repo one level below it (a folder
+// of repos, like Star Online, each with its own .git), for the GIT rows: polled every 3 s, and
+// again right after each tool call, so the lists match the editor's Source Control view. The
+// sub-repos are looked for again every 30 s and after each tool call. Only a change in the
+// result is stored, so idle repos never redraw the band.
 
-const status = atom({ plugin: 'prompt-hud', key: 'git' } as const, null)
-const isOpen = atom({ plugin: 'prompt-hud', key: 'gitOpen' } as const, false)
+const repos = atom({ plugin: 'prompt-hud', key: 'repos' } as const, null)
+const openRepos = atom({ plugin: 'prompt-hud', key: 'reposOpen' } as const, [])
 
 export const POLL_MS = 3000
+/** Look for new or removed sub-repos every this many polls (30 s). */
+const DISCOVER_EVERY = 10
+/** Folders never looked into for a sub-repo. */
+const SKIP = new Set(['node_modules', 'Library', 'Temp', 'Logs', 'obj', 'bin'])
 
 /** `git status --porcelain=v1 -b -z` -> branch, staged and working-tree changes. */
 export function parseStatus(out: string): GitStatus {
@@ -53,39 +59,79 @@ export function parseStatus(out: string): GitStatus {
   return { branch, staged, changes }
 }
 
-const same = (a: GitStatus | null, b: GitStatus | null) => JSON.stringify(a) === JSON.stringify(b)
+export const isDirty = (r: GitStatus) => r.staged.length + r.changes.length > 0
 
-export async function currentGit($: EngineInterface): Promise<GitStatus | null> {
-  return read($, status)
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Every repo found (clean ones too), the session's own first; null before the first read or with none. */
+export async function currentRepos($: EngineInterface): Promise<GitRepo[] | null> {
+  const v = await read($, repos)
+  return Array.isArray(v) ? v : null
 }
 
-export async function gitIsOpen($: EngineInterface): Promise<boolean> {
-  return (await read($, isOpen)) === true
+export async function repoIsOpen($: EngineInterface, path: string): Promise<boolean> {
+  const v = await read($, openRepos)
+  return Array.isArray(v) && v.includes(path)
 }
 
-export async function toggleGit($: EngineInterface): Promise<void> {
-  await update($, isOpen, open => !open)
+export async function toggleRepo($: EngineInterface, path: string): Promise<void> {
+  await update($, openRepos, open => {
+    const list = Array.isArray(open) ? open : []
+    return list.includes(path) ? list.filter(p => p !== path) : [...list, path]
+  })
 }
 
+const baseName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
+
+let cwd = ''
+let subRepos: string[] = []
+let polls = 0
 let running = false
 
-/** Reads `git status` once; stores it only when it changed. Not a repo (or no git): null. */
-export async function refreshGit($: EngineInterface): Promise<void> {
+/** The folders one level below the session's that hold their own `.git` (a folder or a file). */
+export async function findSubRepos($: EngineInterface): Promise<string[]> {
+  try {
+    const entries = await $.fs.list()
+    const dirs = entries.filter(d => d.kind === 'dir' && !d.name.startsWith('.') && !SKIP.has(d.name))
+    const found = await Promise.all(
+      dirs.map(async d => ((await $.fs.exists(`${d.name}/.git`).catch(() => false)) ? d.name : null)),
+    )
+    return found.filter((n): n is string => n !== null).sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
+async function statusOf($: EngineInterface, dir: string): Promise<GitStatus | null> {
+  try {
+    const r = await $.process.run(
+      ['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b', '-z'],
+      dir === '' ? { timeoutMs: 15_000 } : { cwd: dir, timeoutMs: 15_000 },
+    )
+    return r.exitCode === 0 ? parseStatus(r.stdout) : null
+  } catch {
+    return null
+  }
+}
+
+/** Reads every repo's `git status` once; stores the list only when it changed. No repo at all: null. */
+export async function refreshGit($: EngineInterface, rediscover = false): Promise<void> {
   if (running) return
   running = true
   try {
-    let next: GitStatus | null = null
-    try {
-      const r = await $.process.run(
-        ['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b', '-z'],
-        { timeoutMs: 15_000 },
-      )
-      if (r.exitCode === 0) next = parseStatus(r.stdout)
-    } catch {
-      next = null
-    }
-    const prev = await read($, status)
-    if (!same(prev, next)) await update($, status, () => next)
+    if (rediscover || polls % DISCOVER_EVERY === 0) subRepos = await findSubRepos($)
+    polls++
+    const dirs = ['', ...subRepos]
+    const found = await Promise.all(dirs.map(d => statusOf($, d)))
+    const list: GitRepo[] = []
+    found.forEach((s, i) => {
+      if (s === null) return
+      const path = dirs[i]!
+      list.push({ ...s, path, name: path === '' ? baseName(cwd) || '.' : path })
+    })
+    const next = list.length === 0 ? null : list
+    const prev = await currentRepos($)
+    if (!same(prev, next)) await update($, repos, () => next)
   } finally {
     running = false
   }
@@ -96,16 +142,18 @@ export function registerGit(on: On): void {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    cwd = e.cwd ?? ''
+    polls = 0
     timer?.cancel()
-    await refreshGit($)
+    await refreshGit($, true)
     timer = $.clock.every(POLL_MS, () => void refreshGit($))
     return result
   })
 
-  // A tool call (an edit, a commit, a git add) usually changes it: look straight away.
+  // A tool call (an edit, a commit, a git add, a clone) usually changes it: look straight away.
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
-    void refreshGit($)
+    void refreshGit($, true)
     return result
   })
 }

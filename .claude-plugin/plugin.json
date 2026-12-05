@@ -1,6 +1,6 @@
 {
   "name": "prompt-hud",
-  "version": "0.4.0",
-  "description": "Above the prompt: the model's block-monogram avatar, a GIT row that opens into the live list of changes, and CTX, 20 boxes over a 400k-token scale.",
+  "version": "0.5.0",
+  "description": "Above the prompt: the model's block-monogram avatar, a GIT row for each repo with changes (sub-repos included) that opens into its live list of changes, and CTX, 20 boxes over a 400k-token scale.",
   "types": "./types/index.d.ts"
 }
